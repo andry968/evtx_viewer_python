@@ -67,9 +67,11 @@ def parse_event(record):
         level = LEVEL_MAP.get(level_num, 'Information')
 
         time_created = get_attr('TimeCreated', 'SystemTime')
+        ts = None
         try:
             dt = datetime.fromisoformat(time_created.replace('Z', '+00:00'))
             time_str = dt.strftime('%Y-%m-%d %H:%M:%S')
+            ts = int(dt.timestamp())
         except Exception:
             time_str = time_created
 
@@ -114,6 +116,7 @@ def parse_event(record):
             'event_id': event_id,
             'level': level,
             'time': time_str,
+            'ts': ts,
             'source': provider,
             'channel': channel,
             'computer': computer,
@@ -125,6 +128,51 @@ def parse_event(record):
         }
     except Exception:
         return None
+
+
+BUCKET_STEPS = [1, 5, 10, 30, 60, 120, 300, 600, 900, 1800,
+                3600, 7200, 10800, 21600, 43200, 86400, 172800,
+                604800, 2592000, 7776000]
+
+LEVEL_TO_KEY = {
+    'Critical': 'crit',
+    'Error': 'err',
+    'Warning': 'warn',
+    'Information': 'info',
+    'Verbose': 'verb',
+}
+
+
+def build_timeline(events, max_buckets=120):
+    """Aggregate events into time buckets for the volume histogram."""
+    ts_list = [e['ts'] for e in events if e.get('ts') is not None]
+    if not ts_list:
+        return {'bucket': 0, 'start': 0, 'end': 0, 'buckets': []}
+
+    start = min(ts_list)
+    end = max(ts_list)
+    span = max(end - start, 1)
+    bucket = next((s for s in BUCKET_STEPS if span / s <= max_buckets), BUCKET_STEPS[-1])
+
+    origin = (start // bucket) * bucket
+    count = (end - origin) // bucket + 1
+    buckets = [
+        {'t': origin + i * bucket, 'total': 0,
+         'crit': 0, 'err': 0, 'warn': 0, 'info': 0, 'verb': 0}
+        for i in range(count)
+    ]
+
+    for ev in events:
+        ts = ev.get('ts')
+        if ts is None:
+            continue
+        idx = (ts - origin) // bucket
+        b = buckets[idx]
+        b['total'] += 1
+        b[LEVEL_TO_KEY.get(ev['level'], 'info')] += 1
+
+    return {'bucket': bucket, 'start': origin, 'end': origin + count * bucket,
+            'buckets': buckets}
 
 
 def parse_evtx_file(filepath, session_id):
@@ -156,6 +204,7 @@ def parse_evtx_file(filepath, session_id):
 
     top_sources = sorted(source_counts.items(), key=lambda x: -x[1])[:20]
     top_event_ids = sorted(event_id_counts.items(), key=lambda x: -x[1])[:20]
+    timeline = build_timeline(events)
 
     with sessions_lock:
         sessions[session_id]['events'] = events
@@ -164,6 +213,7 @@ def parse_evtx_file(filepath, session_id):
         sessions[session_id]['level_counts'] = level_counts
         sessions[session_id]['top_sources'] = top_sources
         sessions[session_id]['top_event_ids'] = top_event_ids
+        sessions[session_id]['timeline'] = timeline
         sessions[session_id]['status'] = 'done'
 
 
@@ -226,8 +276,41 @@ def summary(session_id):
         'errors': s['errors'],
         'level_counts': s['level_counts'],
         'top_sources': s['top_sources'],
-        'top_event_ids': s['top_event_ids'],
+        'top_event_ids': [
+            {
+                'id': int(eid),
+                'count': cnt,
+                'label': SECURITY_EVENTS.get(int(eid), ''),
+            }
+            for eid, cnt in s['top_event_ids']
+        ],
+        'timeline': s.get('timeline', {'bucket': 0, 'start': 0, 'end': 0, 'buckets': []}),
     })
+
+
+def _data_matches(ev, needles, key_hints):
+    data = ev.get('data') or {}
+    for key, value in data.items():
+        lower_key = key.lower()
+        if any(hint in lower_key for hint in key_hints):
+            lower_val = str(value).lower()
+            if any(n in lower_val for n in needles):
+                return True
+    return False
+
+
+def _event_matches(ev, terms):
+    parts = [
+        ev.get('message', ''),
+        str(ev.get('event_id', '')),
+        ev.get('source', ''),
+        ev.get('computer', ''),
+        ev.get('channel', ''),
+    ]
+    data = ev.get('data') or {}
+    parts.extend(str(v) for v in data.values())
+    hay = ' '.join(parts).lower()
+    return all(term in hay for term in terms)
 
 
 @app.route('/events/<session_id>')
@@ -241,35 +324,76 @@ def events(session_id):
     per_page = int(request.args.get('per_page', 100))
     level_filter = request.args.get('level', '')
     search = request.args.get('search', '').lower()
-    event_id_filter = request.args.get('event_id', '').strip()
-    source_filter = request.args.get('source', '').lower()
+    event_id_filter = request.args.get('event_id', '')
+    source_filter = request.args.get('source', '')
+    computer_filter = request.args.get('computer', '')
+    channel_filter = request.args.get('channel', '')
+    user_filter = request.args.get('user', '')
+    ip_filter = request.args.get('ip', '')
     notable_only = request.args.get('notable', '') == '1'
+    time_from = request.args.get('from', '').strip()
+    time_to = request.args.get('to', '').strip()
+
+    def terms(value):
+        return [v.strip() for v in value.split(',') if v.strip()]
 
     evs = s['events']
 
-    if level_filter:
-        levels = [l.strip() for l in level_filter.split(',') if l.strip()]
-        evs = [e for e in evs if e['level'] in levels]
-
-    if event_id_filter:
+    if time_from:
         try:
-            eid = int(event_id_filter)
-            evs = [e for e in evs if e['event_id'] == eid]
+            tf = int(time_from)
+            evs = [e for e in evs if e.get('ts') is not None and e['ts'] >= tf]
         except ValueError:
             pass
 
-    if source_filter:
-        evs = [e for e in evs if source_filter in e['source'].lower()]
+    if time_to:
+        try:
+            tt = int(time_to)
+            evs = [e for e in evs if e.get('ts') is not None and e['ts'] <= tt]
+        except ValueError:
+            pass
+
+    levels = terms(level_filter)
+    if levels:
+        evs = [e for e in evs if e['level'] in levels]
+
+    event_ids = []
+    for v in terms(event_id_filter):
+        try:
+            event_ids.append(int(v))
+        except ValueError:
+            pass
+    if event_ids:
+        wanted = set(event_ids)
+        evs = [e for e in evs if e['event_id'] in wanted]
+
+    sources = [v.lower() for v in terms(source_filter)]
+    if sources:
+        evs = [e for e in evs if any(v in e['source'].lower() for v in sources)]
+
+    computers = [v.lower() for v in terms(computer_filter)]
+    if computers:
+        evs = [e for e in evs if any(v in e['computer'].lower() for v in computers)]
+
+    channels = [v.lower() for v in terms(channel_filter)]
+    if channels:
+        evs = [e for e in evs if any(v in e['channel'].lower() for v in channels)]
+
+    users = [v.lower() for v in terms(user_filter)]
+    if users:
+        evs = [e for e in evs if _data_matches(e, users, ('username',))]
+
+    ips = [v.lower() for v in terms(ip_filter)]
+    if ips:
+        evs = [e for e in evs if _data_matches(
+            e, ips, ('ipaddress', 'sourceip', 'destinationip', 'clientaddress'))]
 
     if notable_only:
         evs = [e for e in evs if e['notable']]
 
-    if search:
-        evs = [e for e in evs if
-               search in e['message'].lower() or
-               search in str(e['event_id']) or
-               search in e['source'].lower() or
-               search in e['computer'].lower()]
+    search_terms = [t for t in search.split() if t]
+    if search_terms:
+        evs = [e for e in evs if _event_matches(e, search_terms)]
 
     total_filtered = len(evs)
     start = (page - 1) * per_page
