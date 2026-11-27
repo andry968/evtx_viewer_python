@@ -150,6 +150,23 @@
   .stat.err  .stat-val { color: var(--err); }
   .stat.warn .stat-val { color: var(--warn); }
   .stat.info .stat-val { color: var(--info); }
+  .sessions-btn {
+    margin-left: auto;
+    align-self: center;
+    flex-shrink: 0;
+    background: transparent;
+    border: 1px solid var(--border2);
+    border-radius: 4px;
+    color: var(--text-dim);
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .3px;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition: color .12s, border-color .12s;
+  }
+  .sessions-btn:hover { color: var(--accent); border-color: var(--accent); }
 
   /* MAIN LAYOUT */
   #main { flex: 1; display: flex; overflow: hidden; }
@@ -344,6 +361,33 @@
   }
   .export-btn:hover { border-color: var(--accent); color: var(--accent); }
 
+  /* column picker */
+  #col-menu-wrap { position: relative; }
+  .col-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    background: var(--bg2);
+    border: 1px solid var(--border2);
+    border-radius: 4px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.45);
+    padding: 5px 7px;
+    z-index: 70;
+    min-width: 140px;
+  }
+  .col-menu label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 2px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .col-menu label:hover { color: var(--text); }
+  .col-menu input { accent-color: var(--accent); width: 13px; height: 13px; cursor: pointer; }
+
   /* QUERY SUGGESTIONS */
   .query-suggest {
     position: absolute;
@@ -459,7 +503,12 @@
     border-bottom: 1px solid var(--border);
     cursor: crosshair;
     touch-action: none;
+    /* Keep a brush drag from starting a native text/image drag. */
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
   }
+  #timeline.brushing { cursor: ew-resize; }
   #tl-bars {
     position: absolute;
     inset: 0;
@@ -492,13 +541,48 @@
     pointer-events: none;
     display: none;
   }
+  #tl-cursor {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    background: var(--text-head);
+    pointer-events: none;
+    display: none;
+  }
+  /* Fixed so the readout can sit above the cursor without changing the
+     timeline layout; positioned with a single transform per move. */
+  #tl-tip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 300;
+    display: none;
+    pointer-events: none;
+    background: var(--titlebar);
+    border: 1px solid var(--border2);
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--text);
+    white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(0,0,0,.35);
+  }
+  #tl-tip span { display: inline; }
+  .tl-tip-when { color: var(--accent); }
+  .tl-tip-total { color: var(--text); font-weight: 500; margin-left: 7px; }
 
   /* event table */
   #event-table-wrap {
     flex: 1;
     overflow: auto;
     min-height: 0;
+    transition: opacity .12s;
   }
+  #event-table-wrap.is-loading { opacity: .5; }
   table {
     width: 100%;
     border-collapse: collapse;
@@ -516,20 +600,30 @@
     color: var(--text-head);
     text-transform: uppercase;
     letter-spacing: .5px;
-    cursor: pointer;
     user-select: none;
     white-space: nowrap;
     z-index: 2;
   }
-  thead th:hover { color: var(--text); }
+  thead th.sortable { cursor: pointer; }
+  thead th.sortable:hover { color: var(--text); }
   thead th.sorted { color: var(--accent); }
   thead th .sort-arrow { margin-left: 4px; opacity: .55; }
 
-  col.c-level   { width: 118px; }
-  col.c-eid     { width: 84px; }
-  col.c-time    { width: 160px; }
-  col.c-source  { width: 210px; }
+  col.c-level   { width: 110px; }
+  col.c-eid     { width: 80px; }
+  col.c-time    { width: 172px; }
+  col.c-source  { width: 170px; }
+  col.c-computer { width: 130px; }
+  col.c-channel  { width: 120px; }
   col.c-message { width: auto; }
+
+  /* optional columns, toggled from the Columns menu */
+  #event-table.hide-computer col.c-computer,
+  #event-table.hide-computer th[data-col-cell="computer"],
+  #event-table.hide-computer td[data-col-cell="computer"],
+  #event-table.hide-channel col.c-channel,
+  #event-table.hide-channel th[data-col-cell="channel"],
+  #event-table.hide-channel td[data-col-cell="channel"] { display: none; }
 
   tbody tr {
     cursor: pointer;
@@ -557,6 +651,7 @@
   }
   td.c-time { font-family: var(--mono); font-size: 11.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
   td.c-source { color: var(--text-dim); font-size: 11.5px; }
+  td.c-computer, td.c-channel { color: var(--text-dim); font-size: 11.5px; }
   td.c-message { color: var(--text); }
 
   /* level label (calm, dot + text) */
@@ -610,6 +705,18 @@
   .pg-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
   .pg-btn:disabled { opacity: .35; cursor: default; }
   .pg-info { font-size: 11px; color: var(--text-dim); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .pg-jump {
+    width: 74px;
+    background: var(--bg2);
+    color: var(--text);
+    border: 1px solid var(--border2);
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 3px 6px;
+  }
+  .pg-jump::placeholder { color: var(--text-dim); }
+  .pg-jump:focus { outline: none; border-color: var(--accent); }
 
   /* DETAIL PANEL */
   #detail-splitter {
@@ -714,6 +821,102 @@
   .data-table-row:last-child { border-bottom: none; }
   .data-key { background: var(--bg3); padding: 4px 9px; color: var(--text-head); font-weight: 500; }
   .data-val { padding: 4px 9px; color: var(--text); font-family: var(--mono); word-break: break-all; }
+
+  /* pivot buttons in the detail panel */
+  .pivot-btn {
+    background: transparent;
+    border: 1px solid var(--border2);
+    border-radius: 3px;
+    color: var(--text-dim);
+    font-family: var(--sans);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: .3px;
+    padding: 1px 5px;
+    margin-left: 6px;
+    cursor: pointer;
+    vertical-align: middle;
+    transition: color .12s, border-color .12s;
+  }
+  .pivot-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* logon session correlation */
+  .sess-summary { font-size: 11.5px; color: var(--text-dim); margin-bottom: 8px; }
+  .sess-wrap { border: 1px solid var(--border); border-radius: 4px; overflow: auto; }
+  .sess-table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 11.5px; }
+  .sess-table th {
+    position: static;
+    background: var(--bg3);
+    border-bottom: 1px solid var(--border2);
+    padding: 5px 9px;
+    text-align: left;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-head);
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    cursor: default;
+    white-space: nowrap;
+  }
+  .sess-table td {
+    padding: 4px 9px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .sess-table tbody tr:last-child td { border-bottom: none; }
+  .sess-table .sess-row { cursor: pointer; }
+  .sess-table .sess-row:hover { background: rgba(255,255,255,.03); }
+  .detail-empty { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+
+  /* logon session overlay */
+  #sessions-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 250;
+    background: rgba(18,19,21,.72);
+    backdrop-filter: blur(2px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  #sessions-overlay.open { display: flex; }
+  .sessions-modal {
+    width: min(1180px, 96vw);
+    max-height: 82vh;
+    background: var(--bg2);
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 18px 50px rgba(0,0,0,.45);
+  }
+  .sessions-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg3);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: .3px;
+  }
+  .sessions-close {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    font-size: 20px;
+    line-height: 1;
+    padding: 0 4px;
+    cursor: pointer;
+  }
+  .sessions-close:hover { color: var(--text); }
+  #sessions-body { flex: 1; min-height: 0; padding: 12px 14px 14px; overflow: auto; }
 
   /* xml tab */
   #xml-view {
@@ -890,6 +1093,25 @@
     <span class="stat-val" id="sv-info">0</span>
     <span class="stat-label">Information</span>
   </div>
+  <div class="stat warn" id="sv-errors-stat" style="display:none"
+       title="Records that could not be parsed and were skipped">
+    <span class="stat-val" id="sv-errors">0</span>
+    <span class="stat-label">Parse errors</span>
+  </div>
+  <button type="button" id="sessions-btn" class="sessions-btn" onclick="openLogonSessions()"
+          title="Pair 4624 logons with 4634 logoffs">Logon Sessions</button>
+</div>
+
+<!-- Logon sessions overlay -->
+<div id="sessions-overlay" role="dialog" aria-modal="true" aria-label="Logon sessions">
+  <div class="sessions-modal">
+    <div class="sessions-head">
+      <span>Logon Sessions</span>
+      <button type="button" class="sessions-close" onclick="closeLogonSessions()"
+              title="Close (Esc)" aria-label="Close">&times;</button>
+    </div>
+    <div id="sessions-body"></div>
+  </div>
 </div>
 
 <!-- Main -->
@@ -939,13 +1161,21 @@
     <div id="toolbar">
       <div id="search-wrap">
         <input type="text" id="search-input"
-               placeholder='Search or filter — e.g. level:error event_id:4625 user:jsmith'
-               title="Filters: level, event_id, source, computer, channel, user, ip, notable. Combine with free text."
+               placeholder='Search — e.g. level:error user:jsmith -service /4625/'
+               title="Filters: level, event_id, source, computer, channel, user, ip, notable. Free text supports -negation and /regex/. Combine freely."
                oninput="onSearchInput()" onkeydown="onSearchKeydown(event)"
                onblur="hideSuggestionsSoon()" autocomplete="off" spellcheck="false">
         <div id="query-suggest" class="query-suggest" style="display:none"></div>
       </div>
       <span class="toolbar-info" id="tb-count">— events</span>
+      <div id="col-menu-wrap">
+        <button class="export-btn" id="col-btn" onclick="toggleColumnMenu(event)"
+                aria-haspopup="true" aria-expanded="false">Columns ▾</button>
+        <div class="col-menu" id="col-menu" style="display:none">
+          <label><input type="checkbox" data-col-toggle="computer" checked> Computer</label>
+          <label><input type="checkbox" data-col-toggle="channel" checked> Channel</label>
+        </div>
+      </div>
       <button class="export-btn" onclick="exportCSV()">Export CSV</button>
     </div>
 
@@ -962,6 +1192,8 @@
       <div id="timeline">
         <div id="tl-bars"></div>
         <div id="tl-selection"></div>
+        <div id="tl-cursor"></div>
+        <div id="tl-tip" role="tooltip"></div>
       </div>
     </div>
 
@@ -974,14 +1206,18 @@
           <col class="c-eid">
           <col class="c-time">
           <col class="c-source">
+          <col class="c-computer">
+          <col class="c-channel">
           <col class="c-message">
         </colgroup>
         <thead>
           <tr>
-            <th data-col="level" onclick="sortBy('level')">Level <span class="sort-arrow">↕</span></th>
-            <th data-col="event_id" onclick="sortBy('event_id')">Event ID <span class="sort-arrow">↕</span></th>
-            <th data-col="time" onclick="sortBy('time')">Date and Time <span class="sort-arrow">↕</span></th>
-            <th data-col="source" onclick="sortBy('source')">Source <span class="sort-arrow">↕</span></th>
+            <th class="sortable" data-col="level" onclick="sortBy('level')" title="Sort by level">Level <span class="sort-arrow">↕</span></th>
+            <th>Event ID</th>
+            <th class="sortable" data-col="time" onclick="sortBy('time')" title="Sort by date and time">Date and Time (UTC) <span class="sort-arrow">↕</span></th>
+            <th>Source</th>
+            <th data-col-cell="computer">Computer</th>
+            <th data-col-cell="channel">Channel</th>
             <th>Message</th>
           </tr>
         </thead>
@@ -994,6 +1230,9 @@
       <button class="pg-btn" id="pg-first" onclick="goPage(1)">«</button>
       <button class="pg-btn" id="pg-prev"  onclick="goPage(state.page-1)">‹ Prev</button>
       <span class="pg-info" id="pg-info">Page 1 / 1</span>
+      <input id="pg-jump" class="pg-jump" type="number" min="1" step="1" placeholder="Go to…"
+             aria-label="Jump to page" title="Type a page number and press Enter"
+             onkeydown="if (event.key === 'Enter') { goPage(parseInt(this.value, 10)); this.value = ''; }">
       <button class="pg-btn" id="pg-next"  onclick="goPage(state.page+1)">Next ›</button>
       <button class="pg-btn" id="pg-last"  onclick="goPage(state.totalPages)">»</button>
     </div>
@@ -1024,6 +1263,7 @@ const state = {
   perPage: 100,
   search: '',
   levelFilter: [],
+  noLevels: false,
   eidFilter: '',
   srcFilter: '',
   notableOnly: false,
@@ -1033,6 +1273,7 @@ const state = {
   timeline: null,
   selectedEvent: null,
   selectedFull: null,
+  logonSessions: null,
   activeTab: 'general',
   allEvents: [],        // current page events for export
   summaryData: null,
@@ -1087,6 +1328,51 @@ async function uploadFile(file) {
   pollStatus(sessionId, prog, file.name);
 }
 
+function resetViewForNewFile() {
+  state.page = 1;
+  state.totalPages = 1;
+  state.totalFiltered = 0;
+  state.search = '';
+  state.query = null;
+  state.levelFilter = [];
+  state.noLevels = false;
+  state.eidFilter = '';
+  state.srcFilter = '';
+  state.notableOnly = false;
+  state.timeFrom = null;
+  state.timeTo = null;
+  state.selectedEvent = null;
+  state.selectedFull = null;
+  state.logonSessions = null;
+  state.allEvents = [];
+  state.timeline = null;
+  state.activeTab = 'general';
+
+  document.getElementById('search-input').value = '';
+  document.querySelectorAll('.lvl-check').forEach(c => { c.checked = true; });
+  document.getElementById('eid-filter').value = '';
+  document.getElementById('src-filter').value = '';
+  document.getElementById('notable-filter').checked = false;
+  document.getElementById('event-tbody').innerHTML = '';
+  document.getElementById('query-chips').innerHTML = '';
+  document.getElementById('query-chips').style.display = 'none';
+  document.getElementById('tb-count').textContent = '— events';
+  document.getElementById('sv-errors-stat').style.display = 'none';
+  document.getElementById('detail-content').innerHTML =
+    '<div style="color:var(--text-dim);font-size:12px;margin-top:8px;">Select an event to view details.</div>';
+  closeLogonSessions();
+  document.getElementById('sessions-body').innerHTML = '';
+  document.querySelectorAll('.dtab').forEach((t, i) => t.classList.toggle('active', i === 0));
+
+  document.getElementById('event-table-wrap').classList.remove('is-loading');
+  sortCol = '';
+  sortDir = 1;
+  updateSortIndicators();
+
+  hideSuggestions();
+  resetTimeRangeUI();
+}
+
 async function pollStatus(sid, prog, fname) {
   const interval = setInterval(async () => {
     try {
@@ -1097,13 +1383,8 @@ async function pollStatus(sid, prog, fname) {
       if (j.status === 'done') {
         clearInterval(interval);
         prog.style.display = 'none';
+        resetViewForNewFile();
         await loadSummary(sid);
-        state.page = 1;
-        state.search = '';
-        state.query = null;
-        document.getElementById('search-input').value = '';
-        renderQueryChips([]);
-        hideSuggestions();
         await loadEvents();
       } else if (j.status === 'error') {
         clearInterval(interval);
@@ -1118,6 +1399,10 @@ async function loadSummary(sid) {
   const r = await fetch(`/summary/${sid}`);
   const j = await r.json();
   state.summaryData = j;
+
+  const parseErrors = j.errors || 0;
+  document.getElementById('sv-errors').textContent = parseErrors.toLocaleString();
+  document.getElementById('sv-errors-stat').style.display = parseErrors > 0 ? '' : 'none';
 
   document.getElementById('sv-total').textContent = j.total.toLocaleString();
   document.getElementById('sv-crit').textContent = (j.level_counts['Critical'] || 0).toLocaleString();
@@ -1170,7 +1455,7 @@ async function loadSummary(sid) {
 // TIMELINE
 function fmtTs(epoch) {
   if (epoch == null) return '';
-  return new Date(epoch * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  return new Date(epoch * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
 }
 
 function renderTimeline(tl) {
@@ -1206,12 +1491,12 @@ function renderTimeline(tl) {
       col.appendChild(seg);
     });
 
-    const t0 = b.t;
-    const t1 = b.t + tl.bucket;
-    col.title = `${fmtTs(t0)} — ${fmtTs(t1)}\n` +
-      `Total ${b.total}  ·  Crit ${b.crit}  Err ${b.err}  Warn ${b.warn}  Info ${neutral}`;
+    col.setAttribute('aria-label',
+      `${fmtTs(b.t)} — ${fmtTs(b.t + tl.bucket)}: ${b.total} events`);
     bars.appendChild(col);
   });
+
+  hideHover();
 }
 
 function updateTimeRangeUI() {
@@ -1246,10 +1531,15 @@ function clearTimeRange() {
   loadEvents();
 }
 
-// timeline brush
+// timeline brush + hover readout
 const timelineEl = document.getElementById('timeline');
 const tlSelection = document.getElementById('tl-selection');
+const tlCursor = document.getElementById('tl-cursor');
+const tlTip = document.getElementById('tl-tip');
 let brushStartRatio = null;
+let hoverBucketIdx = -1;
+let hoverTipW = 160;
+let hoverTipH = 22;
 
 function tlRatio(clientX) {
   const rect = timelineEl.getBoundingClientRect();
@@ -1265,16 +1555,73 @@ function drawSelection(a, b) {
   tlSelection.style.width = ((hi - lo) * 100) + '%';
 }
 
+function bucketIndexAt(clientX) {
+  const tl = state.timeline;
+  if (!tl || !tl.buckets || !tl.buckets.length) return -1;
+  const rect = timelineEl.getBoundingClientRect();
+  if (!rect.width) return -1;
+  const r = Math.max(0, Math.min(0.999999, (clientX - rect.left) / rect.width));
+  return Math.min(tl.buckets.length - 1, Math.floor(r * tl.buckets.length));
+}
+
+function showHover(clientX) {
+  const tl = state.timeline;
+  const idx = bucketIndexAt(clientX);
+  if (!tl || idx < 0) { hideHover(); return; }
+
+  const rect = timelineEl.getBoundingClientRect();
+  const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
+
+  // Only touch the DOM when the bucket changes; positioning is one style write.
+  if (idx !== hoverBucketIdx) {
+    hoverBucketIdx = idx;
+    const b = tl.buckets[idx];
+    tlTip.innerHTML =
+      `<span class="tl-tip-when">${fmtTs(b.t)} — ${fmtTs(b.t + tl.bucket)}</span>` +
+      `<span class="tl-tip-total">${b.total.toLocaleString()} events</span>`;
+    tlTip.style.display = 'block';
+    hoverTipW = tlTip.offsetWidth || 160;
+    hoverTipH = tlTip.offsetHeight || 22;
+  }
+
+  tlTip.style.display = 'block';
+  tlCursor.style.display = 'block';
+  tlCursor.style.transform = `translateX(${x}px)`;
+  const tipLeft = Math.max(4, Math.min(window.innerWidth - hoverTipW - 4, rect.left + x - hoverTipW / 2));
+  // Above the cursor (and the strip), clamped so it never leaves the viewport.
+  const tipTop = Math.max(4, rect.top - hoverTipH - 8);
+  tlTip.style.transform = `translate(${tipLeft}px, ${tipTop}px)`;
+}
+
+function hideHover() {
+  hoverBucketIdx = -1;
+  if (tlTip) tlTip.style.display = 'none';
+  if (tlCursor) tlCursor.style.display = 'none';
+}
+
+// A native drag on the histogram steals the pointer and shows a ghost image.
+timelineEl.addEventListener('dragstart', e => e.preventDefault());
+
 timelineEl.addEventListener('pointerdown', e => {
-  if (!state.timeline) return;
+  if (!state.timeline || e.button !== 0) return;
+  e.preventDefault();
+  hideHover();
   brushStartRatio = tlRatio(e.clientX);
+  timelineEl.classList.add('brushing');
   timelineEl.setPointerCapture(e.pointerId);
   drawSelection(brushStartRatio, brushStartRatio);
 });
 
 timelineEl.addEventListener('pointermove', e => {
-  if (brushStartRatio === null) return;
-  drawSelection(brushStartRatio, tlRatio(e.clientX));
+  if (brushStartRatio !== null) {
+    drawSelection(brushStartRatio, tlRatio(e.clientX));
+    return;
+  }
+  showHover(e.clientX);
+});
+
+timelineEl.addEventListener('pointerleave', () => {
+  if (brushStartRatio === null) hideHover();
 });
 
 timelineEl.addEventListener('pointerup', e => {
@@ -1283,6 +1630,8 @@ timelineEl.addEventListener('pointerup', e => {
   const lo = Math.min(brushStartRatio, endRatio);
   const hi = Math.max(brushStartRatio, endRatio);
   brushStartRatio = null;
+  timelineEl.classList.remove('brushing');
+  hideHover();
 
   if (hi - lo < 0.005) { clearTimeRange(); return; }
 
@@ -1295,25 +1644,34 @@ timelineEl.addEventListener('pointerup', e => {
   loadEvents();
 });
 
-timelineEl.addEventListener('pointercancel', () => { brushStartRatio = null; });
+timelineEl.addEventListener('pointercancel', () => {
+  brushStartRatio = null;
+  timelineEl.classList.remove('brushing');
+  hideHover();
+});
 
 // EVENTS LOAD
-async function loadEvents() {
-  if (!state.sessionId) return;
+let eventsReqSeq = 0;
+let eventsAbortCtrl = null;
 
+function buildEventParams() {
   const qf = state.query ? state.query.filters : null;
-  const levels   = qf && qf.levels.length   ? qf.levels            : state.levelFilter;
   const eventIds = qf && qf.event_ids.length ? qf.event_ids.join(',') : state.eidFilter;
   const sources  = qf && qf.sources.length   ? qf.sources.join(',')   : state.srcFilter;
   const notable  = state.query && state.query.notable !== null
     ? state.query.notable
     : state.notableOnly;
 
+  let levelParam = '';
+  if (qf && qf.levels.length) levelParam = qf.levels.join(',');
+  else if (state.noLevels)    levelParam = '__none__';
+  else                        levelParam = state.levelFilter.join(',');
+
   const params = new URLSearchParams({
     page: state.page,
     per_page: state.perPage,
     search: state.search,
-    level: levels.join(','),
+    level: levelParam,
     event_id: eventIds,
     source: sources,
     notable: notable ? '1' : '0',
@@ -1331,9 +1689,48 @@ async function loadEvents() {
     params.set('to', state.timeTo);
   }
 
-  const r = await fetch(`/events/${state.sessionId}?${params}`);
-  const j = await r.json();
+  if (sortCol) {
+    params.set('sort', sortCol);
+    params.set('dir', sortDir === 1 ? 'asc' : 'desc');
+  }
 
+  return params;
+}
+
+async function loadEvents() {
+  if (!state.sessionId) return;
+
+  const params = buildEventParams();
+
+  const tableWrap = document.getElementById('event-table-wrap');
+  tableWrap.classList.add('is-loading');
+  document.getElementById('tb-count').textContent = 'Loading…';
+
+  // Discard stale responses: abort the previous request and ignore out-of-order replies.
+  const seq = ++eventsReqSeq;
+  if (eventsAbortCtrl) eventsAbortCtrl.abort();
+  const ctrl = new AbortController();
+  eventsAbortCtrl = ctrl;
+
+  let j;
+  try {
+    const r = await fetch(`/events/${state.sessionId}?${params}`, { signal: ctrl.signal });
+    j = await r.json();
+    if (!r.ok || !Array.isArray(j.events)) {
+      tableWrap.classList.remove('is-loading');
+      document.getElementById('tb-count').textContent =
+        j.error || 'Session unavailable — reopen the file';
+      return;
+    }
+  } catch (e) {
+    if (ctrl.signal.aborted || seq !== eventsReqSeq) return;
+    tableWrap.classList.remove('is-loading');
+    document.getElementById('tb-count').textContent = 'Failed to load events';
+    return;
+  }
+  if (seq !== eventsReqSeq) return;
+
+  tableWrap.classList.remove('is-loading');
   state.totalFiltered = j.total;
   state.totalPages = j.pages || 1;
   state.allEvents = j.events;
@@ -1365,6 +1762,8 @@ function renderTable(events) {
       <td><span class="eid-val">${ev.event_id}</span></td>
       <td class="c-time">${ev.time}</td>
       <td class="c-source" title="${escHtml(ev.source)}">${escHtml(shortSource(ev.source))}</td>
+      <td data-col-cell="computer" class="c-computer" title="${escHtml(ev.computer || '')}">${escHtml(ev.computer || '—')}</td>
+      <td data-col-cell="channel" class="c-channel" title="${escHtml(ev.channel || '')}">${escHtml(ev.channel || '—')}</td>
       <td class="c-message" title="${escHtml(ev.message)}">${escHtml(ev.message)}</td>
     `;
     tr.onclick = () => selectEvent(ev, tr);
@@ -1403,6 +1802,72 @@ function switchTab(e, tab) {
   if (state.selectedFull) renderDetail(state.selectedFull);
 }
 
+// ---- pivots: turn a detail value into a filter or a time window ----
+const USER_PIVOT_KEYS = new Set(['targetusername', 'subjectusername']);
+const IP_PIVOT_KEYS = new Set(['ipaddress', 'sourceip', 'destinationip', 'clientaddress']);
+
+function pivotBtn(token, label) {
+  return `<button type="button" class="pivot-btn" data-pivot="${escHtml(token)}" ` +
+    `title="Pivot: ${escHtml(token)}">${label}</button>`;
+}
+
+function timePivotBtn(minutes) {
+  return `<button type="button" class="pivot-btn" data-pivot-minutes="${minutes}" ` +
+    `title="Show events within ±${minutes} minutes of this event">±${minutes}m</button>`;
+}
+
+function dataPivot(key, value) {
+  if (!value || value === '-') return '';
+  const lk = key.toLowerCase();
+  if (USER_PIVOT_KEYS.has(lk)) return pivotBtn(`user:"${value}"`, 'user');
+  if (IP_PIVOT_KEYS.has(lk)) return pivotBtn(`ip:"${value}"`, 'ip');
+  if (lk === 'workstationname') return pivotBtn(`"${value}"`, 'search');
+  return '';
+}
+
+function pivotQuery(token) {
+  const input = document.getElementById('search-input');
+  if (input.value.includes(token)) return;
+  input.value = (input.value.trim() + ' ' + token).trim();
+  hideSuggestions();
+  applyQuery();
+}
+
+function pivotTimeRange(minutes) {
+  const ev = state.selectedFull || state.selectedEvent;
+  if (!ev || ev.ts == null) return;
+  state.timeFrom = ev.ts - minutes * 60;
+  state.timeTo = ev.ts + minutes * 60;
+  state.page = 1;
+  updateTimeRangeUI();
+  loadEvents();
+}
+
+document.getElementById('detail-content').addEventListener('click', e => {
+  const btn = e.target.closest('[data-pivot], [data-pivot-minutes]');
+  if (!btn) return;
+  if (btn.dataset.pivotMinutes) { pivotTimeRange(Number(btn.dataset.pivotMinutes)); return; }
+  pivotQuery(btn.dataset.pivot);
+});
+
+// Logon session rows pivot into the main table, then close the overlay.
+document.getElementById('sessions-body').addEventListener('click', e => {
+  const row = e.target.closest('[data-pivot]');
+  if (!row) return;
+  closeLogonSessions();
+  pivotQuery(row.dataset.pivot);
+});
+
+document.getElementById('sessions-overlay').addEventListener('click', e => {
+  if (e.target.id === 'sessions-overlay') closeLogonSessions();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('sessions-overlay').classList.contains('open')) {
+    closeLogonSessions();
+  }
+});
+
 function renderDetail(ev) {
   const dc = document.getElementById('detail-content');
   if (state.activeTab === 'general') {
@@ -1411,16 +1876,18 @@ function renderDetail(ev) {
     if (ev.data && Object.keys(ev.data).length > 0) {
       dataRows = `<div class="data-table">` +
         Object.entries(ev.data).map(([k,v]) =>
-          `<div class="data-table-row"><div class="data-key">${escHtml(k)}</div><div class="data-val">${escHtml(v||'—')}</div></div>`
+          `<div class="data-table-row"><div class="data-key">${escHtml(k)}</div><div class="data-val">${escHtml(v||'—')}${dataPivot(k, v)}</div></div>`
         ).join('') + `</div>`;
     }
+    const eidPivot = ev.event_id ? pivotBtn(`event_id:${ev.event_id}`, 'filter') : '';
+    const timePivot = ev.ts != null ? timePivotBtn(5) + timePivotBtn(30) : '';
     dc.innerHTML = `<div class="detail-general">
-      <div class="field-row"><span class="field-key">Event ID</span><span class="field-val">${ev.event_id}${notableBadge}</span></div>
+      <div class="field-row"><span class="field-key">Event ID</span><span class="field-val">${ev.event_id}${notableBadge} ${eidPivot}</span></div>
       <div class="field-row"><span class="field-key">Level</span><span class="field-val">${ev.level}</span></div>
-      <div class="field-row"><span class="field-key">Date and Time</span><span class="field-val">${ev.time}</span></div>
-      <div class="field-row"><span class="field-key">Source</span><span class="field-val">${escHtml(ev.source)}</span></div>
-      <div class="field-row"><span class="field-key">Channel</span><span class="field-val">${escHtml(ev.channel||'—')}</span></div>
-      <div class="field-row"><span class="field-key">Computer</span><span class="field-val">${escHtml(ev.computer||'—')}</span></div>
+      <div class="field-row"><span class="field-key">Date and Time (UTC)</span><span class="field-val">${ev.time} ${timePivot}</span></div>
+      <div class="field-row"><span class="field-key">Source</span><span class="field-val">${escHtml(ev.source)} ${ev.source ? pivotBtn(`source:"${ev.source}"`, 'filter') : ''}</span></div>
+      <div class="field-row"><span class="field-key">Channel</span><span class="field-val">${escHtml(ev.channel||'—')} ${ev.channel ? pivotBtn(`channel:"${ev.channel}"`, 'filter') : ''}</span></div>
+      <div class="field-row"><span class="field-key">Computer</span><span class="field-val">${escHtml(ev.computer||'—')} ${ev.computer ? pivotBtn(`computer:"${ev.computer}"`, 'filter') : ''}</span></div>
       <div class="field-row"><span class="field-key">Task Category</span><span class="field-val">${escHtml(ev.task||'—')}</span></div>
       <div class="field-row"><span class="field-key">Record ID</span><span class="field-val">${ev.record_id||'—'}</span></div>
       <div class="field-row"><span class="field-key">Message</span><span class="field-val">${escHtml(ev.message)}</span></div>
@@ -1430,6 +1897,91 @@ function renderDetail(ev) {
     const raw = ev.raw_xml || 'XML not available';
     dc.innerHTML = `<div id="xml-view">${syntaxXml(raw)}</div>`;
   }
+}
+
+// ---- 4624 / 4634 logon session correlation ----
+function fmtDuration(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h) return `${h}h ${m}m`;
+  if (m) return `${m}m ${r}s`;
+  return `${r}s`;
+}
+
+function openLogonSessions() {
+  document.getElementById('sessions-overlay').classList.add('open');
+  loadLogonSessions();
+}
+
+function closeLogonSessions() {
+  document.getElementById('sessions-overlay').classList.remove('open');
+}
+
+function loadLogonSessions() {
+  const dc = document.getElementById('sessions-body');
+  if (!state.sessionId) {
+    dc.innerHTML = '<div class="detail-empty">Open an .evtx file to build logon sessions.</div>';
+    return;
+  }
+  if (state.logonSessions) { renderLogonSessions(state.logonSessions); return; }
+
+  dc.innerHTML = '<div class="detail-empty">Pairing 4624 logons with 4634 logoffs…</div>';
+  fetch(`/logon_sessions/${state.sessionId}`)
+    .then(async r => {
+      // A server started before this route existed answers with an HTML 404;
+      // parse as text first so that shows a real message, not a JSON.parse error.
+      const body = await r.text();
+      let j;
+      try { j = JSON.parse(body); }
+      catch (e) {
+        throw new Error('the server did not return JSON — restart it (Ctrl+C, then ./run.sh)');
+      }
+      if (!r.ok) throw new Error(j.error || 'Session unavailable');
+      return j;
+    })
+    .then(j => {
+      state.logonSessions = j;
+      renderLogonSessions(j);
+    })
+    .catch(err => {
+      dc.innerHTML = `<div class="detail-empty">Could not load logon sessions: ${escHtml(err.message)}</div>`;
+    });
+}
+
+function renderLogonSessions(j) {
+  const dc = document.getElementById('sessions-body');
+  const list = j.sessions || [];
+  const summary = `${(j.paired || 0).toLocaleString()} paired · ${(j.open || 0).toLocaleString()} still open` +
+    (j.truncated ? ' · showing latest 1,000' : '');
+
+  if (!list.length) {
+    dc.innerHTML = `<div class="sess-summary">${summary}</div>` +
+      '<div class="detail-empty">No 4624/4634 pairs found. Logoff events may be missing or use a different logon ID.</div>';
+    return;
+  }
+
+  const rows = list.map(s => {
+    const user = escHtml(s.user || '—');
+    const pivot = s.user ? ` data-pivot="${escHtml(`user:"${s.user}"`)}"` : '';
+    return `<tr class="sess-row"${pivot} title="Filter by ${user}">` +
+      `<td>${user}</td>` +
+      `<td>${escHtml(s.logon_id)}</td>` +
+      `<td>${escHtml(s.logon_type || '—')}</td>` +
+      `<td>${escHtml(s.computer || '—')}</td>` +
+      `<td>${escHtml(s.ip || '—')}</td>` +
+      `<td>${escHtml(s.start_time || '—')}</td>` +
+      `<td>${escHtml(s.end_time || '—')}</td>` +
+      `<td>${fmtDuration(s.duration)}</td>` +
+      '</tr>';
+  }).join('');
+
+  dc.innerHTML = `<div class="sess-summary">${summary} · click a row to filter by that user</div>` +
+    '<div class="sess-wrap"><table class="sess-table"><thead><tr>' +
+    '<th>User</th><th>Logon ID</th><th>Type</th><th>Computer</th><th>IP</th>' +
+    '<th>Logon (UTC)</th><th>Logoff (UTC)</th><th>Duration</th>' +
+    `</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 function syntaxXml(xml) {
@@ -1444,6 +1996,28 @@ function syntaxXml(xml) {
 function getCheckedLevels() {
   return [...document.querySelectorAll('.lvl-check:checked')].map(c => c.value);
 }
+
+function syncLevelState() {
+  state.levelFilter = getCheckedLevels();
+  state.noLevels = state.levelFilter.length === 0;
+}
+
+// Level checkboxes apply immediately; Apply Filters stays for the other controls.
+function onLevelCheckboxChange() {
+  stripQueryKeys(['level']);
+  const parsed = parseQuery(document.getElementById('search-input').value);
+  state.query = parsed;
+  state.search = parsed.freeText;
+  syncLevelState();
+  renderQueryChips(parsed.chips);
+  hideSuggestions();
+  state.page = 1;
+  loadEvents();
+}
+
+document.querySelectorAll('.lvl-check').forEach(cb => {
+  cb.addEventListener('change', onLevelCheckboxChange);
+});
 
 // QUERY SYNTAX
 const LEVEL_ALIASES = {
@@ -1579,7 +2153,7 @@ function applyQuery() {
   }
 
   // Keep the sidebar-derived fallback in sync with what is visible
-  state.levelFilter = getCheckedLevels();
+  syncLevelState();
   state.eidFilter   = document.getElementById('eid-filter').value.trim();
   state.srcFilter   = document.getElementById('src-filter').value.trim();
   state.notableOnly = document.getElementById('notable-filter').checked;
@@ -1598,7 +2172,7 @@ function applyFilters() {
   state.search = parsed.freeText;
   renderQueryChips(parsed.chips);
 
-  state.levelFilter = getCheckedLevels();
+  syncLevelState();
   state.eidFilter   = document.getElementById('eid-filter').value.trim();
   state.srcFilter   = document.getElementById('src-filter').value.trim();
   state.notableOnly = document.getElementById('notable-filter').checked;
@@ -1738,21 +2312,34 @@ function highlightSuggestion() {
   });
 }
 
-// SORT (client-side for current page)
+// SORT (server-side across the whole filtered result set)
+// Only Level and Date/Time are sortable. The default order is record order
+// (oldest first), so the first Date/Time click goes newest-first to be visible.
+const SORT_COLS = ['level', 'time'];
+const SORT_FIRST_DIR = { level: 1, time: -1 };
 let sortCol = '', sortDir = 1;
+
 function sortBy(col) {
-  if (sortCol === col) sortDir *= -1; else { sortCol = col; sortDir = 1; }
+  if (!SORT_COLS.includes(col)) return;
+  if (sortCol === col) sortDir *= -1;
+  else { sortCol = col; sortDir = SORT_FIRST_DIR[col] || 1; }
+  state.page = 1;
+  updateSortIndicators();
+  loadEvents();
+}
 
-  state.allEvents.sort((a,b) => {
-    let av = a[col] ?? '', bv = b[col] ?? '';
-    if (typeof av === 'number') return (av - bv) * sortDir;
-    return String(av).localeCompare(String(bv)) * sortDir;
+function updateSortIndicators() {
+  document.querySelectorAll('thead th[data-col]').forEach(th => {
+    const active = th.dataset.col === sortCol;
+    th.classList.toggle('sorted', active);
+    const arrow = th.querySelector('.sort-arrow');
+    if (arrow) arrow.textContent = active ? (sortDir === 1 ? '↑' : '↓') : '↕';
+    if (active) {
+      th.setAttribute('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
+    } else {
+      th.removeAttribute('aria-sort');
+    }
   });
-  renderTable(state.allEvents);
-
-  document.querySelectorAll('thead th').forEach(th => th.classList.remove('sorted'));
-  const th = document.querySelector(`thead th[data-col="${col}"]`);
-  if (th) th.classList.add('sorted');
 }
 
 // DETAIL PANEL RESIZE
@@ -1826,6 +2413,9 @@ splitter.addEventListener('keydown', e => {
 // PAGINATION
 function updatePagination() {
   document.getElementById('pg-info').textContent = `Page ${state.page} / ${state.totalPages}`;
+  const jump = document.getElementById('pg-jump');
+  jump.max = state.totalPages;
+  jump.disabled = state.totalPages <= 1;
   document.getElementById('pg-first').disabled = state.page <= 1;
   document.getElementById('pg-prev').disabled  = state.page <= 1;
   document.getElementById('pg-next').disabled  = state.page >= state.totalPages;
@@ -1833,28 +2423,75 @@ function updatePagination() {
 }
 
 function goPage(p) {
+  if (!Number.isFinite(p)) return;
   p = Math.max(1, Math.min(p, state.totalPages));
   if (p === state.page) return;
   state.page = p;
   loadEvents();
 }
 
-// EXPORT CSV
+// EXPORT CSV (whole filtered result set, streamed by the server)
 function exportCSV() {
-  if (!state.allEvents.length) return;
-  const cols = ['event_id','level','time','source','channel','computer','task','message'];
-  const header = cols.join(',');
-  const rows = state.allEvents.map(ev =>
-    cols.map(c => `"${String(ev[c]??'').replace(/"/g,'""')}"`).join(',')
-  );
-  const blob = new Blob([header+'\n'+rows.join('\n')], {type:'text/csv'});
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'events_export.csv';
-  a.click();
+  if (!state.sessionId || state.totalFiltered === 0) return;
+  const params = buildEventParams();
+  params.delete('page');
+  params.delete('per_page');
+  window.location.href = `/export/${state.sessionId}?${params.toString()}`;
 }
 
+// COLUMNS
+const COL_PREFS_KEY = 'evtxColumns';
+let visibleColumns = { computer: true, channel: true };
+
+function loadColumnPrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COL_PREFS_KEY) || '{}');
+    Object.keys(visibleColumns).forEach(k => {
+      if (typeof saved[k] === 'boolean') visibleColumns[k] = saved[k];
+    });
+  } catch (e) { /* ignore malformed prefs */ }
+}
+
+function applyColumnVisibility() {
+  const table = document.getElementById('event-table');
+  Object.entries(visibleColumns).forEach(([col, visible]) => {
+    table.classList.toggle('hide-' + col, !visible);
+  });
+  document.querySelectorAll('#col-menu input[data-col-toggle]').forEach(cb => {
+    cb.checked = !!visibleColumns[cb.dataset.colToggle];
+  });
+}
+
+function toggleColumnMenu(e) {
+  e.stopPropagation();
+  const menu = document.getElementById('col-menu');
+  const open = menu.style.display !== 'block';
+  menu.style.display = open ? 'block' : 'none';
+  document.getElementById('col-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+document.querySelectorAll('#col-menu input[data-col-toggle]').forEach(cb => {
+  cb.addEventListener('change', () => {
+    visibleColumns[cb.dataset.colToggle] = cb.checked;
+    localStorage.setItem(COL_PREFS_KEY, JSON.stringify(visibleColumns));
+    applyColumnVisibility();
+  });
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#col-menu-wrap')) {
+    const menu = document.getElementById('col-menu');
+    if (menu) {
+      menu.style.display = 'none';
+      document.getElementById('col-btn').setAttribute('aria-expanded', 'false');
+    }
+  }
+});
+
 // INIT
+loadColumnPrefs();
+applyColumnVisibility();
+updateSortIndicators();
 document.getElementById('upload-overlay').style.display = 'flex';
 </script>
 </body>

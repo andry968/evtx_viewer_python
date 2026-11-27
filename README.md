@@ -57,7 +57,8 @@ It is designed for **local analysis**: blue-team triage, DFIR work, CTF/Sherlock
 ### Timeline and time-range filtering
 
 - **Event volume histogram** above the table, stacked by severity.
-- **Brush to filter** — drag across the timeline to select a time range; the table updates immediately.
+- **Hover readout** — move the pointer over the histogram to see that bucket's UTC time range and its event counts (total, Critical, Error, Warning, Information/Verbose).
+- **Brush to filter** — drag across the timeline to select a time range; the table updates immediately. The brush disables native text/image dragging, so a drag on the chart only ever selects time.
 - **Reset range** button to return to the full log.
 - The selected range stays active while you change pages, filters, or search terms.
 
@@ -68,19 +69,26 @@ It is designed for **local analysis**: blue-team triage, DFIR work, CTF/Sherlock
 - **Autocomplete** — suggestions for filter keys, severity values, known sources, and top Event IDs.
 - **Sidebar filters** — level checkboxes, Event ID, Source, and a Notable-only toggle.
 - **Free-text search** covers message, Event ID, source, computer, channel, and EventData values.
+- **Negation** — prefix a free-text term with `-` to exclude it (`-service`, `-4624`).
+- **Regex** — wrap a free-text term in slashes for a case-insensitive regex (`/462[45]/`, `/0x0*5/`). Search terms are built into one haystack per event, so regex runs once per event.
 
 ### Event inspection
 
 - **Resizable detail panel** — drag the splitter, double-click to collapse/restore, or use `Arrow Up` / `Arrow Down` while the splitter is focused. The height is remembered across reloads.
 - **General tab** — normalized fields (Event ID, level, time, source, channel, computer, task, record ID, message) plus a structured EventData table.
+- **Pivot buttons** — filter straight from a detail value: Event ID, Source, Channel, Computer, `user` (Target/SubjectUserName), `ip` (IpAddress and friends), and `±5m` / `±30m` time windows around the event.
 - **Details (XML) tab** — the original event XML with syntax highlighting.
-- **Client-side sorting** on Level, Event ID, Date/Time, and Source for the current page.
+- **Logon Sessions overlay** — the **Logon Sessions** button on the right of the summary strip pairs 4624 logons with their 4634 logoff by logon ID, showing user, logon type, computer, IP, logon/logoff time, and session length; unpaired (still open) logons are counted. Click a row to filter by that user.
+- **UTC everywhere** — the table, timeline range labels, and detail panel all show UTC timestamps, so times match across views and exports.
+- **Server-side sorting** on Level and Date/Time across the whole filtered result set. Click the header again to reverse the direction.
+- **Optional columns** — show or hide Computer and Channel from the **Columns** menu; the choice is remembered.
+- **Rendered messages** — when a record carries `RenderingInfo`, the real Windows message is shown instead of the synthetic summary.
 
 ### Export and workflow
 
 - **Drag & drop upload** with a progress overlay.
-- **Server-side pagination** — 100 events per page.
-- **CSV export** for the current page.
+- **Server-side pagination** — 100 events per page, with first/prev/next/last and a **Go to…** box for jumping straight to a page on logs with thousands of pages.
+- **CSV export** of the entire filtered result set, streamed from the server with a UTF-8 BOM for Excel.
 - **Keyboard support** for autocomplete and the detail-panel splitter.
 - **Dark, low-chroma UI** built for long analysis sessions.
 
@@ -154,11 +162,13 @@ The event count in the toolbar always reflects the current result set.
 
 ### 4. Inspect an event
 
-Click a row to open it in the detail panel. Switch between **General** and **Details (XML)**.
+Click a row to open it in the detail panel and switch between **General** and **Details (XML)**. **Logon Sessions** opens from the button at the right end of the summary strip (close with `Esc`, the × button, or a click outside).
+
+Click a pivot button next to a field (Event ID, Source, Channel, Computer, user, IP) to add that value as a filter, or `±5m` / `±30m` to narrow to a window around the event.
 
 ### 5. Export
 
-Click **Export CSV** to download the events on the current page.
+Click **Export CSV** to download every event matching the current filters, not just the visible page.
 
 ---
 
@@ -180,6 +190,21 @@ Type directly into the search box. Structured filters and free text can be mixed
 | `notable:` | `notable:1` | `1` restricts to notable events; `0` disables the notable-only filter |
 
 Anything that is not a recognized `key:value` token is treated as free text.
+
+### Negation and regex (free text only)
+
+| Syntax | Example | Meaning |
+|---|---|---|
+| `-term` | `logon -service` | Must contain `logon`, must not contain `service` |
+| `/pattern/` | `/462[45]/` | Case-insensitive regex against the event's searchable text |
+
+Both forms are ANDed with everything else. A quoted phrase (`"failed logon"`) is still split into words that must all appear.
+
+```text
+level:error -service /0x0*5/
+```
+
+means: level is Error **AND** the event does not contain `service` **AND** it matches the regex `0x0*5`.
 
 ### Logic rules
 
@@ -221,6 +246,7 @@ user:administrator ip:10.0.0.
 
 - Typing a `level:`, `event_id:`, or `source:` filter updates the matching sidebar controls.
 - Clicking **Apply Filters** makes the sidebar authoritative: those tokens are removed from the search box so your checkbox/input changes are not overwritten.
+- Toggling a **Level** checkbox re-runs the search immediately; the other sidebar controls still use **Apply Filters**.
 
 ---
 
@@ -228,7 +254,7 @@ user:administrator ip:10.0.0.
 
 | Control | What it does |
 |---|---|
-| Level checkboxes | Show only selected severities |
+| Level checkboxes | Apply immediately (no Apply Filters needed) to show only selected severities |
 | Event ID | Exact Event ID match |
 | Source | Partial, case-insensitive provider match |
 | Notable events only | Restrict to the built-in security Event ID list |
@@ -249,8 +275,9 @@ The sidebar filters, query filters, time range, and notable toggle combine with 
 - **Keyboard**: focus the splitter and press `Arrow Up` / `Arrow Down` to resize in 24px steps.
 - The chosen height is saved in `localStorage`.
 
-**General** shows normalized event fields and an EventData key/value table.
+**General** shows normalized event fields and an EventData key/value table, with pivot buttons on filterable values and `±5m` / `±30m` time-window shortcuts.
 **Details (XML)** shows the raw record with tag, attribute, and value highlighting.
+**Logon Sessions** opens from the button on the right of the summary strip and pairs 4624 logons with 4634 logoffs by logon ID. It reports paired and still-open counts, and each row can be clicked to filter by that user. Sessions are computed once per uploaded file and cached for the session.
 
 ---
 
@@ -296,7 +323,9 @@ Browser (index.html)
 ```
 
 - Parsing uses [`python-evtx`](https://github.com/williballenthin/python-evtx).
-- Each upload gets a random session ID; parsed events live in memory for that session.
+- Each upload gets a random session ID; parsed fields live in memory for that session.
+- Raw XML is streamed to a side file (`/tmp/evtx_uploads/<session_id>.xml`); each event stores only its byte offset and length, so the Details (XML) tab reads one record back on demand instead of keeping every record's XML in RAM.
+- Each session precomputes a time index, per-column order arrays, level/Event ID buckets, and a record-ID lookup. Sorting and filtering reuse these, and a time-range brush only scans the slice inside the selected range.
 - The timeline is pre-aggregated into adaptive buckets (1 second up to 90 days, aiming for ~120 buckets).
 - The frontend parses query syntax and translates it into ordinary API parameters.
 
@@ -326,6 +355,8 @@ All endpoints return JSON unless noted.
 | `GET` | `/summary/<session_id>` | Totals, level counts, top sources, top Event IDs, timeline |
 | `GET` | `/events/<session_id>` | Filtered, paginated events |
 | `GET` | `/event_detail/<session_id>/<record_id>` | Full event including `data` and `raw_xml` |
+| `GET` | `/logon_sessions/<session_id>` | 4624/4634 pairs plus paired/open counts (cached per session) |
+| `GET` | `/export/<session_id>` | Streamed CSV of every event matching the current filters |
 
 ### `/events` parameters
 
@@ -341,9 +372,11 @@ All endpoints return JSON unless noted.
 | `user` | string | Comma-separated username substrings |
 | `ip` | string | Comma-separated IP substrings |
 | `notable` | `1` / `0` | Notable events only |
-| `search` | string | Free-text terms (all must match) |
+| `search` | string | Free-text terms (all must match); `-term` negates, `/re/` is a case-insensitive regex |
 | `from` | epoch seconds | Inclusive time-range start |
 | `to` | epoch seconds | Inclusive time-range end |
+| `sort` | string | `level` or `time` |
+| `dir` | string | `asc` (default) or `desc` |
 
 Example:
 
@@ -355,12 +388,10 @@ curl "http://localhost:5000/events/<session_id>?level=Error,Critical&event_id=46
 
 ## Limitations & Security Notes
 
-- **Local use only.** There is no authentication, no CSRF protection, and Flask currently runs with `debug=True`. Do not expose this server to an untrusted network.
+- **Local use only.** There is no authentication and no CSRF protection. Debug mode is off by default; set `EVTX_DEBUG=1` only for local troubleshooting (the Werkzeug console allows code execution). Do not expose this server to an untrusted network.
 - **In-memory sessions.** Parsed events are kept in RAM and are lost when the server restarts.
-- **Uploaded files are not cleaned up automatically.** Files are written to `/tmp/evtx_uploads`. Remove them manually when you are done.
-- **CSV export covers the current page only**, not the entire filtered result set.
-- **Sorting is client-side and applies to the current page.**
-- **Very large logs depend on available RAM**, because all parsed events are held in memory.
+- **Uploaded files are not cleaned up automatically.** The `.evtx` upload and its `.xml` side file are written to `/tmp/evtx_uploads`. Remove them manually when you are done.
+- **Very large logs still need RAM for parsed fields**, but raw XML is no longer kept there; it is read from the side file when a record's Details tab is opened.
 - **Dark theme only** at the moment.
 
 ---
